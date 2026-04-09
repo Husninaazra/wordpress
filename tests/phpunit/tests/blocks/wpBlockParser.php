@@ -7,6 +7,8 @@
  * @since 5.0.0
  *
  * @group blocks
+ *
+ * @covers WP_Block_Parser
  */
 class Tests_Blocks_wpBlockParser extends WP_UnitTestCase {
 	/**
