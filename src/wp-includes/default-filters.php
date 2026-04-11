@@ -87,6 +87,12 @@ foreach ( array(
 	add_filter( $filter, 'wp_filter_kses' );
 }
 
+// Email addresses: Allow so long as the database can store them. This
+// affects all addresses, including those entered into contact forms.
+if ( 'utf8mb4' !== $wpdb->charset ) {
+	add_filter( 'sanitize_email', 'wp_ascii_without_controls' );
+}
+
 // Display URL.
 foreach ( array( 'user_url', 'link_url', 'link_image', 'link_rss', 'comment_url', 'post_guid' ) as $filter ) {
 	if ( is_admin() ) {
