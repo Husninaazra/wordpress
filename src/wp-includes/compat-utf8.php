@@ -426,6 +426,66 @@ function _wp_has_noncharacters_fallback( string $text ): bool {
 }
 
 /**
+ * Get Unicode code point of character
+ *
+ * This is a polyfill for {@see \mb_ord()}.
+ *
+ * @since {WP_VERSION}
+ *
+ * @ignore
+ *
+ * @param string  $string   Return the Unicode code point number for the first UTF-8 character in this string.
+ * @param ?string $encoding Must be "UTF-8" if provided, else omitted.
+ * @return int|false Code point if able to decode the first character from the string, else false.
+ */
+function _wp_mb_ord( $string, $encoding = null ) {
+	if ( isset( $encoding ) && ! is_utf8_charset( $encoding ) ) {
+		return false;
+	}
+
+	$at             = 0;
+	$invalid_length = 0;
+	$count          = _wp_scan_utf8( $string, $at, $invalid_length, null, 1 );
+
+	// Beyond this check, all relevant bytes are well-formed.
+	if ( 1 !== $count ) {
+		return false;
+	}
+
+	switch ( $at ) {
+		case 1:
+			return ord( $string[ $at ] );
+
+		case 2:
+			$byte1 = ord( $string[ $at ] );
+			$byte2 = ord( $string[ $at + 1 ] );
+			return ( $byte1 & 0x1F ) << 6 + ( $byte2 & 0x3F );
+
+		case 3:
+			$byte1 = ord( $string[ $at ] );
+			$byte2 = ord( $string[ $at + 1 ] );
+			$byte3 = ord( $string[ $at + 2 ] );
+			return (
+				( ( $byte1 & 0x3F ) << 12 ) +
+				( ( $byte2 & 0x3F ) << 6 ) +
+				( $byte3 & 0x3F )
+			);
+
+		case 4:
+			$byte1 = ord( $string[ $at ] );
+			$byte2 = ord( $string[ $at + 1 ] );
+			$byte3 = ord( $string[ $at + 2 ] );
+			$byte4 = ord( $string[ $at + 3 ] );
+			return (
+				( ( $byte1 & 0x07 ) << 18 ) +
+				( ( $byte2 & 0x3F ) << 12 ) +
+				( ( $byte3 & 0x3F ) << 6 ) +
+				( $byte4 & 0x3F )
+			);
+	}
+}
+
+/**
  * Converts a string from ISO-8859-1 to UTF-8, maintaining backwards compatibility
  * with the deprecated function from the PHP standard library.
  *
