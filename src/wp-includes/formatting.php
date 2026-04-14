@@ -2919,41 +2919,32 @@ function antispambot( $email_address, $hex_encoding = 0 ) {
 		return '';
 	}
 
-	$email_no_spam_address = '';
-
-	$has_mb_support = function_exists( 'grapheme_extract' );
+	$obfuscated     = '';
 	$at             = 0;
 	$next_at        = 0;
 	$end            = strlen( $email_address );
 	$invalid_length = 0;
 	while ( $at < $end ) {
-		if ( $has_mb_support ) {
-			$character = grapheme_extract( $email_address, 1, GRAPHEME_EXTR_MAXCHARS, $at, $next_at );
-			if ( false === $character ) {
-				break;
-			}
-		} else {
-			if ( 0 === _wp_scan_utf8( $email_address, $next_at, $invalid_length, null, 1 ) ) {
-				break;
-			}
-
-			$character = substr( $email_address, $at, $next_at - $at );
+		if ( 0 === _wp_scan_utf8( $email_address, $next_at, $invalid_length, null, 1 ) ) {
+			break;
 		}
+
+		$character = substr( $email_address, $at, $next_at - $at );
 
 		switch ( rand( 0, 1 + $hex_encoding ) ) {
 			case 0:
 				$code_point             = mb_ord( $character );
-				$email_no_spam_address .= "&#{$code_point};";
+				$obfuscated .= "&#{$code_point};";
 				break;
 
 			case 1:
-				$email_no_spam_address .= $character;
+				$obfuscated .= $character;
 				break;
 
 			case 2:
 				for ( $i = 0, $byte_count = strlen( $character ); $i < $byte_count; $i++ ) {
-					$hex_value              = bin2hex( $character );
-					$email_no_spam_address .= "%{$hex_value}";
+					$hex_value              = bin2hex( $character[ $i ] );
+					$obfuscated .= "%{$hex_value}";
 				}
 				break;
 		}
@@ -2961,7 +2952,7 @@ function antispambot( $email_address, $hex_encoding = 0 ) {
 		$at = $next_at;
 	}
 
-	return str_replace( '@', '&#64;', $email_no_spam_address );
+	return str_replace( '@', '&#64;', $obfuscated );
 }
 
 /**
