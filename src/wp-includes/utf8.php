@@ -53,20 +53,6 @@ else :
 	}
 endif;
 
-if ( ! function_exists( 'mb_ord' ) ) :
-	/**
-	 * Fallback function for getting the Unicode code point of character.
-	 *
-	 * @ignore
-	 * @private
-	 *
-	 * @since {WP_VERSION}
-	 */
-	function mb_ord( $string, $encoding = null ) {
-		return _wp_mb_ord( $string, $encoding );
-	}
-endif;
-
 if (
 	extension_loaded( 'mbstring' ) &&
 	// Maximal subpart substitution introduced by php/php-src@04e59c916f12b322ac55f22314e31bd0176d01cb.
