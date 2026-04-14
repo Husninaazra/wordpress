@@ -53,7 +53,7 @@ else :
 	}
 endif;
 
-if ( ! extension_loaded( 'mbstring' ) ) :
+if ( ! function_exists( 'mb_ord' ) ) :
 	/**
 	 * Fallback function for getting the Unicode code point of character.
 	 *
