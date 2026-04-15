@@ -12,6 +12,14 @@
  * Core class used to register script modules.
  *
  * @since 6.5.0
+ *
+ * @phpstan-type ScriptModule array{
+ *     src: string,
+ *     version: string|false|null,
+ *     dependencies: array<int, array{ id: string, import: 'static'|'dynamic' }>,
+ *     in_footer: bool,
+ *     fetchpriority: 'auto'|'low'|'high',
+ * }
  */
 class WP_Script_Modules {
 	/**
@@ -19,6 +27,7 @@ class WP_Script_Modules {
 	 *
 	 * @since 6.5.0
 	 * @var array<string, array<string, mixed>>
+	 * @phpstan-var array<string, ScriptModule>
 	 */
 	private $registered = array();
 
@@ -80,6 +89,17 @@ class WP_Script_Modules {
 	 * @var string[]
 	 */
 	private $modules_with_missing_dependencies = array();
+
+	/**
+	 * Holds translation data for script modules, keyed by script module identifier.
+	 *
+	 * Each entry contains 'domain' and 'path' keys for the text domain
+	 * and the path to translation files respectively.
+	 *
+	 * @since 7.0.0
+	 * @var array<string, array{domain: string, path: string}>
+	 */
+	private array $translations = array();
 
 	/**
 	 * Registers the script module if no script module with that script module
@@ -329,6 +349,80 @@ class WP_Script_Modules {
 	}
 
 	/**
+	 * Sets translated strings for a script module.
+	 *
+	 * Works similar to {@see WP_Scripts::set_translations()} but for script modules.
+	 * The translations will be loaded and output as inline scripts before
+	 * the script modules are printed, calling `wp.i18n.setLocaleData()`.
+	 *
+	 * @since 7.0.0
+	 *
+	 * @param string $id     The identifier of the script module.
+	 * @param string $domain Optional. Text domain. Default 'default'.
+	 * @param string $path   Optional. The full file path to the directory containing translation files.
+	 * @return bool True if the text domain was registered, false if the module is not registered.
+	 */
+	public function set_translations( string $id, string $domain = 'default', string $path = '' ): bool {
+		if ( ! isset( $this->registered[ $id ] ) ) {
+			return false;
+		}
+
+		$this->translations[ $id ] = array(
+			'domain' => $domain,
+			'path'   => $path,
+		);
+
+		return true;
+	}
+
+	/**
+	 * Prints translations for all enqueued script modules that have translations set.
+	 *
+	 * Outputs inline `<script>` tags that call `wp.i18n.setLocaleData()` with
+	 * the translated strings for each script module. This must run before
+	 * the script modules execute.
+	 *
+	 * @since 7.0.0
+	 */
+	public function print_script_module_translations(): void {
+		// Collect all module IDs that will be on the page (enqueued + their dependencies).
+		$module_ids = $this->get_sorted_dependencies( $this->queue );
+
+		foreach ( $module_ids as $id ) {
+			if ( ! isset( $this->translations[ $id ] ) ) {
+				continue;
+			}
+
+			$domain = $this->translations[ $id ]['domain'];
+			$path   = $this->translations[ $id ]['path'];
+
+			$json_translations = load_script_module_textdomain( $id, $domain, $path );
+
+			if ( ! $json_translations ) {
+				continue;
+			}
+
+			$set_locale_data_js_function = <<<JS
+			( domain, translations ) => {
+				const localeData = translations.locale_data[ domain ] || translations.locale_data.messages;
+				localeData[""].domain = domain;
+				wp.i18n.setLocaleData( localeData, domain );
+			}
+			JS;
+
+			$output     = sprintf(
+				'( %s )( %s, %s );',
+				$set_locale_data_js_function,
+				wp_json_encode( $domain ),
+				$json_translations
+			);
+			$source_url = rawurlencode( "{$id}-js-module-translations" );
+			$output    .= "\n//# sourceURL={$source_url}";
+			wp_print_inline_script_tag( $output, array( 'id' => "{$id}-js-module-translations" ) );
+		}
+	}
+
+	/**
 	 * Adds the hooks to print the import map, enqueued script modules and script
 	 * module preloads.
 	 *
@@ -358,6 +452,15 @@ class WP_Script_Modules {
 		add_action( 'admin_print_footer_scripts', array( $this, 'print_import_map' ), 9 );
 		add_action( 'admin_print_footer_scripts', array( $this, 'print_enqueued_script_modules' ) );
 		add_action( 'admin_print_footer_scripts', array( $this, 'print_script_module_preloads' ) );
+
+		/*
+		 * Print translations after classic scripts like wp-i18n are loaded (at
+		 * priority 10 via _wp_footer_scripts), but before the script modules
+		 * execute. Script modules with type="module" are deferred by default,
+		 * so inline translation scripts at priority 11 will execute before them.
+		 */
+		add_action( 'wp_footer', array( $this, 'print_script_module_translations' ), 21 );
+		add_action( 'admin_print_footer_scripts', array( $this, 'print_script_module_translations' ), 11 );
 
 		add_action( 'wp_footer', array( $this, 'print_script_module_data' ) );
 		add_action( 'admin_print_footer_scripts', array( $this, 'print_script_module_data' ) );
@@ -631,6 +734,7 @@ class WP_Script_Modules {
 	 * @since 6.5.0
 	 *
 	 * @return array<string, array<string, mixed>> Script modules marked for enqueue, keyed by script module identifier.
+	 * @phpstan-return array<string, ScriptModule>
 	 */
 	private function get_marked_for_enqueue(): array {
 		return wp_array_slice_assoc(
@@ -652,6 +756,7 @@ class WP_Script_Modules {
 	 * @param string[] $import_types Optional. Import types of dependencies to retrieve: 'static', 'dynamic', or both.
 	 *                                         Default is both.
 	 * @return array<string, array<string, mixed>> List of dependencies, keyed by script module identifier.
+	 * @phpstan-return array<string, ScriptModule>
 	 */
 	private function get_dependencies( array $ids, array $import_types = array( 'static', 'dynamic' ) ): array {
 		$all_dependencies = array();
@@ -838,6 +943,19 @@ class WP_Script_Modules {
 		$sorted[] = $id;
 
 		return true;
+	}
+
+	/**
+	 * Gets the data for a registered script module.
+	 *
+	 * @since 7.0.0
+	 *
+	 * @param string $id The script module identifier.
+	 * @return array|null The script module data, or null if not registered.
+	 * @phpstan-return ScriptModule|null
+	 */
+	public function get_registered( string $id ): ?array {
+		return $this->registered[ $id ] ?? null;
 	}
 
 	/**
